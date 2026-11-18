@@ -144,7 +144,7 @@ class Backend:
 		)
 
 	def set_product_action_requests(self, client_id: str, product_actions: dict[str, str]) -> None:
-		self.service.productOnClient_updateObjects(  # ty: ignore[unresolved-attribute]
+		self.service.productOnClient_updateObjects(  # ty: ignore[missing-attribute]
 			[
 				ProductOnClient(
 					productId=product_id,

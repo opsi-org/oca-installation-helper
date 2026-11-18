@@ -17,10 +17,11 @@ from pathlib import Path
 from unittest.mock import MagicMock, call, patch
 
 import pytest
+from opsi.opsi.service.model.object import OpsiClient, ProductOnClient
+
 from ocainstallationhelper.__main__ import END_COMMAND_TIMEOUT, InstallationHelper, main
 from ocainstallationhelper.backend import Backend
 from ocainstallationhelper.config import SETUP_SCRIPT_NAME
-from opsi.opsi.service.model.object import OpsiClient, ProductOnClient
 
 from .utils import fake_get_service_client, get_installation_helper
 

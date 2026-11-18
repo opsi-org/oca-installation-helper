@@ -13,6 +13,8 @@ import platform
 import re
 
 import pytest
+from pytest import CaptureFixture
+
 from ocainstallationhelper.utils import (
 	build_start_process_script,
 	decode_password,
@@ -24,7 +26,6 @@ from ocainstallationhelper.utils import (
 	quote_powershell_string,
 	show_message,
 )
-from pytest import CaptureFixture
 
 
 def test_encode_decode_password() -> None:

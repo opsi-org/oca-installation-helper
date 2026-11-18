@@ -49,7 +49,7 @@ def get_resource_path(relative_path: str) -> str:
 	"""Get absolute path to resource, works for dev and for PyInstaller"""
 	try:
 		# PyInstaller creates a temp folder and stores path in _MEIPASS
-		base_path = sys._MEIPASS  # ty: ignore[unresolved-attribute]
+		base_path = sys._MEIPASS  # ty: ignore[missing-attribute]
 	except AttributeError:
 		base_path = Path(".").absolute()
 

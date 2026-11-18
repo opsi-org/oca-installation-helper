@@ -486,7 +486,7 @@ class InstallationHelper:
 
 
 class ArgumentParser(argparse.ArgumentParser):
-	def _print_message(self, message: str, file: IO[str] | None = None) -> None:  # ty: ignore[invalid-method-override]
+	def _print_message(self, message: str, file: IO[str] | None = None) -> None:  # ty: ignore[incompatible-method-override]
 		if not message:
 			return
 		message_type = "stdout" if file is sys.stdout else "stderr"

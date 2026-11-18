@@ -272,17 +272,17 @@ class Config:
 			logger.debug("Requesting key %s and value %s", sub_key, value_name)
 			hkey = None
 			try:
-				hkey = winreg.OpenKey(key, sub_key)  # ty: ignore[unresolved-attribute]
-				(value, _type) = winreg.QueryValueEx(hkey, value_name)  # ty: ignore[unresolved-attribute]
+				hkey = winreg.OpenKey(key, sub_key)  # ty: ignore[missing-attribute]
+				(value, _type) = winreg.QueryValueEx(hkey, value_name)  # ty: ignore[missing-attribute]
 			finally:
 				if hkey:
-					winreg.CloseKey(hkey)  # ty: ignore[unresolved-attribute]
+					winreg.CloseKey(hkey)  # ty: ignore[missing-attribute]
 			return value
 
 		# or HKEY_LOCAL_MACHINE\SOFTWARE\opsi.org\general ?
 		try:
 			install_params_string = get_registry_value(
-				winreg.HKEY_LOCAL_MACHINE,  # ty: ignore[unresolved-attribute]
+				winreg.HKEY_LOCAL_MACHINE,  # ty: ignore[missing-attribute]
 				"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\opsi-client-agent",
 				"INSTALL_PARAMS",
 			)

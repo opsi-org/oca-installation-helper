@@ -12,12 +12,11 @@ dependencies = [
 	"psutil>=7.0.0",
 	"pydantic-core>=2.20",
 	"pydantic>=2.9",
-	"python-opsi>=4.3,<4.4",
+	"python-opsi>=4.3.34.1,<4.4",
 	"rich>=13.9.4",
 	"textual~=0.81.0",
 	"websocket-client",
 	"zeroconf>=0.136.2",
-	"pywinpty<3; platform_system == 'Windows'",
 ]
 
 [project.urls]

@@ -207,3 +207,35 @@ def test_zeroconf_handler_ignores_service_without_matching_network() -> None:
 		installation_helper.config.zeroconf_handler(zeroconf, "_opsics._tcp.local.", "server", None)
 		assert installation_helper.config.zeroconf_addresses == []
 		assert installation_helper.config.service_address is None
+
+
+def test_fill_config_from_files_allows_percent_in_values(tmp_path: Path) -> None:
+	install_conf = tmp_path / "install.conf"
+	install_conf.write_text(
+		"client_id = %client_id%\nservice_address = https://192.168.0.1:4447\nservice_username = dummyuser\nservice_password = pass%word\n",
+		encoding="utf-8",
+	)
+	with get_installation_helper(["--read-conf-files", str(install_conf)]) as installation_helper:
+		installation_helper.config.fill_config_from_files(tmp_path)
+		assert installation_helper.config.client_id is None  # unfilled placeholder is ignored
+		assert installation_helper.config.service_address == "https://192.168.0.1:4447"
+		assert installation_helper.config.service_password == "pass%word"
+
+
+def test_zeroconf_handler_brackets_ipv6_address() -> None:
+	zeroconf = MagicMock()
+	zeroconf.get_service_info.return_value = _zeroconf_info(["2001:db8::5"])
+	with (
+		get_installation_helper() as installation_helper,
+		patch("ocainstallationhelper.config.get_ip_interfaces", return_value=[ipaddress.ip_interface("2001:db8::20/64")]),
+	):
+		installation_helper.config.zeroconf_handler(zeroconf, "_opsics._tcp.local.", "server", None)
+		assert installation_helper.config.service_address == "https://[2001:db8::5]:4447"
+
+
+def test_check_depot_options_detects_conflict_from_files() -> None:
+	with get_installation_helper(["--depot-by-network"]) as installation_helper:
+		installation_helper.config.check_depot_options()
+		installation_helper.config.depot = "depot.domain.local"
+		with pytest.raises(ValueError, match="Both depot and depot_by_network"):
+			installation_helper.config.check_depot_options()

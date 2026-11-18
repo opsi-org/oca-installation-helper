@@ -58,9 +58,7 @@ class Config:
 		self.dns_domain: str | None = cmdline_args.dns_domain
 		self.depot: str | None = cmdline_args.depot
 		self.depot_by_network: str | None = cmdline_args.depot_by_network
-		if self.depot and self.depot_by_network:
-			logger.error("Both depot and depot_by_network are set.")
-			raise ValueError("Both depot and depot_by_network are set.")
+		self.check_depot_options()
 		self.group: str | None = cmdline_args.group
 		self._cmdline_sso: bool = bool(cmdline_args.sso)  # explicitly requested, must not be overridden by files / registry
 		self.sso: bool = self._cmdline_sso
@@ -123,6 +121,11 @@ class Config:
 			self.sso,
 		)
 
+	def check_depot_options(self) -> None:
+		if self.depot and self.depot_by_network:
+			logger.error("Both depot and depot_by_network are set.")
+			raise ValueError("Both depot and depot_by_network are set.")
+
 	def get_config_file_paths(self, base_dir: Path) -> list[Path]:
 		result = []
 		for conffile in self.read_conf_files:
@@ -161,7 +164,7 @@ class Config:
 		for config_file in config_files:
 			try:
 				logger.info("Reading config file '%s'", config_file)
-				config = ConfigParser()
+				config = ConfigParser(interpolation=None)  # values may contain '%' (placeholders, passwords)
 				with open(config_file, "r", encoding="utf-8") as file:
 					data = file.read().replace("\r\n", "\n")
 					if config_file.name == "install.conf" and "[install]" not in data:
@@ -377,7 +380,8 @@ class Config:
 			for iface in ifaces:
 				if service_address in iface.network:
 					logger.info("Service address '%s' in network '%s'", service_address, iface.network)
-					service_url = f"https://{service_address}:{info.port}"
+					host = f"[{service_address}]" if service_address.version == 6 else str(service_address)
+					service_url = f"https://{host}:{info.port}"
 					if service_url not in self.zeroconf_addresses:
 						self.zeroconf_addresses.append(service_url)
 				else:

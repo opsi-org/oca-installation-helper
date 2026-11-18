@@ -28,6 +28,8 @@ from . import KEY, POSIX_OCA_VERSION_FILE, VERSION_PATTERN, WINDOWS_OCA_VERSION_
 def encode_password(cleartext: str) -> str:
 	cipher = ""
 	for num, char in enumerate(cleartext):
+		if ord(char) > 255:
+			raise ValueError(f"Character {char!r} at position {num} cannot be encoded (only characters up to U+00FF are supported).")
 		key_c = KEY[num % len(KEY)]
 		cipher += chr((ord(char) + ord(key_c)) % 256)
 	return base64.urlsafe_b64encode(cipher.encode("utf-8")).decode("ascii")
@@ -89,8 +91,9 @@ def get_versionfile_content(version_file: Path) -> str | None:
 	if not version_file.exists():
 		return None
 	content = version_file.read_text(encoding="utf-8")
-	if re.search(VERSION_PATTERN, content):
-		return content
+	match = re.search(VERSION_PATTERN, content)
+	if match:
+		return match.group(0)
 	return None
 
 

@@ -177,7 +177,7 @@ class Backend:
 			clients = self.service.jsonrpc("host_getObjects", [[], {"id": client_id}])
 			logger.debug("Got client objects: %r", clients)
 			if not clients:
-				raise RuntimeError(f"Failed to create client {clients}")
+				raise RuntimeError(f"Failed to create client {client_id}")
 			logger.info("Client created")
 
 		# If no hardwareAddress is set on client object, add it
@@ -222,7 +222,7 @@ class Backend:
 		for depot_id, service_address_str in depot_addresses.items():
 			logger.debug("Service address for depot %s: %s", depot_id, service_address_str)
 			try:
-				service_network = ipaddress.ip_network(service_address_str)
+				service_network = ipaddress.ip_network(service_address_str, strict=False)
 			except ValueError as err:
 				logger.warning("Failed to parse service address '%s': %s", service_address_str, err)
 				continue

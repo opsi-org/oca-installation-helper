@@ -100,3 +100,8 @@ def test_build_start_process_script() -> None:
 	assert script == (
 		f"Start-Process -Verb runas -FilePath 'C:\\Users\\O''Brien\\opsi-script.exe' -ArgumentList {','.join(quoted_arguments)} -Wait"
 	)
+
+
+def test_encode_password_rejects_unsupported_characters() -> None:
+	with pytest.raises(ValueError):
+		encode_password("pass\u20acword")

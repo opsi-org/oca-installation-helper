@@ -12,7 +12,7 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 from platform import system
-from tkinter import Message, StringVar, Text, Tk
+from tkinter import Message, StringVar, TclError, Text, Tk
 from tkinter.ttk import Button, Entry, Frame, Label
 from typing import TYPE_CHECKING, Literal
 
@@ -123,6 +123,10 @@ class GUIDialog(BaseDialog, Tk):
 		self.buttons["open_logs"].grid(column=3, row=5)
 
 	def on_button_pressed(self, button_name: str) -> None:
+		if self._loop.is_running():
+			# Tk events are processed while a handler is running (see show_message). The loop cannot be re-entered.
+			logger.warning("Ignoring button '%s': another action is still running", button_name)
+			return
 		if button_name == "cancel":
 			self._loop.run_until_complete(self.inst_helper.on_cancel_button())
 		elif button_name == "install":
@@ -140,7 +144,10 @@ class GUIDialog(BaseDialog, Tk):
 
 	def close(self) -> None:
 		logger.notice("Stopping oca installation helper gui")
-		self.after(200, self.quit)
+		try:
+			self.after(200, self.quit)
+		except TclError as err:
+			logger.debug("Gui already destroyed: %s", err)
 
 	async def update_values(self) -> None:
 		for attr in ("client_id", "service_address", "service_username", "service_password"):

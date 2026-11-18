@@ -102,7 +102,7 @@ class ConsoleDialog(BaseDialog, App):
 		self.run()
 
 	def close(self) -> None:
-		self._closed = True
+		self.exit()
 
 	async def _prepare_installation(self) -> None:
 		try:

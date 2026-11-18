@@ -49,7 +49,9 @@ class InstallationHelper:
 		self.opsi_script_logfile: Path | None = None
 		self.tmp_dir: Path = Path(tempfile.gettempdir()) / "oca-installation-helper-tmp"
 		self.config = Config(cmdline_args, use_gui=use_gui)
-		self.base_dir: Path
+		self.base_dir: Path | None = None
+		self.install_done: bool = False  # install() finished without error (installed or skipped)
+		self.install_error: Exception | None = None  # error of the last installation attempt
 
 	async def configure_from_zeroconf_default(self) -> None:
 		logger.info("Filling empty config fields from zeroconf information.")
@@ -83,9 +85,9 @@ class InstallationHelper:
 		self.tmp_dir.mkdir(parents=True, exist_ok=True)
 		await self.show_message(f"Copying installation files to '{self.tmp_dir}'")
 		depot_backend = self.backend
-		if depot_id != self.backend.get_configserver_id():
+		if depot_id != await asyncio.to_thread(self.backend.get_configserver_id):
 			depot_backend = Backend(f"https://{depot_id}:4447", self.config.client_id, self.config.client_key)
-			depot_backend.connect()
+			await asyncio.to_thread(depot_backend.connect)
 		try:
 			if self.config.oca_package_source:
 				self._copy_package_from_source(
@@ -94,7 +96,7 @@ class InstallationHelper:
 					Path(SETUP_SCRIPT_NAME),
 				)
 			else:
-				depot_backend.get_from_depot(self.config.oca_package, self.tmp_dir)
+				await asyncio.to_thread(depot_backend.get_from_depot, self.config.oca_package, self.tmp_dir)
 			if self.config.opsi_script_package_source:
 				self._copy_package_from_source(
 					self.config.opsi_script_package_source,
@@ -102,7 +104,7 @@ class InstallationHelper:
 					self.config.opsi_script_path,
 				)
 			else:
-				depot_backend.get_from_depot("opsi-script", self.tmp_dir)
+				await asyncio.to_thread(depot_backend.get_from_depot, "opsi-script", self.tmp_dir)
 		finally:
 			if depot_backend is not self.backend:
 				depot_backend.stop()
@@ -187,11 +189,11 @@ class InstallationHelper:
 		if self.config.bootimage:
 			arg_list += [f"{param_char}parameter", "bootimage"]
 
-		self.backend.set_poc_to_installing(self.config.oca_package, self.config.client_id)
+		await asyncio.to_thread(self.backend.set_poc_to_installing, self.config.oca_package, self.config.client_id)
 		if platform.system().lower() == "windows":
 			assert self.config.opsi_script  # for type checking
 			script = build_start_process_script(self.config.opsi_script, arg_list)
-			await asyncio.get_event_loop().run_in_executor(
+			await asyncio.get_running_loop().run_in_executor(
 				None,
 				lambda: run_script(
 					script,
@@ -200,7 +202,7 @@ class InstallationHelper:
 				),
 			)
 		else:
-			await asyncio.get_event_loop().run_in_executor(
+			await asyncio.get_running_loop().run_in_executor(
 				None,
 				lambda: run_command(
 					[str(self.config.opsi_script)] + arg_list,
@@ -224,26 +226,31 @@ class InstallationHelper:
 		if self.backend:
 			self.backend.stop()  # do not leak the connection of a previous (failed) attempt
 		self.backend = Backend(self.config.service_address, self.config.service_username, password, sso=self.config.sso)
-		self.backend.connect()
+		await asyncio.to_thread(self.backend.connect)
 
 		await self.show_message("Connected", "success")
 		if "." not in self.config.client_id:
-			self.config.client_id = f"{self.config.client_id}.{self.backend.get_domain()}"
+			short_client_id = self.config.client_id
+			self.config.client_id = f"{short_client_id}.{await asyncio.to_thread(self.backend.get_domain)}"
+			if self.config.service_username == short_client_id:
+				self.config.service_username = self.config.client_id  # login as the client itself
 		try:
 			assert self.config.client_id
 			logger.info("Starting installation")
-			configserver_id = self.backend.get_configserver_id()
+			configserver_id = await asyncio.to_thread(self.backend.get_configserver_id)
 			await self.service_setup()
-			depot_id = self.backend.get_depot_id(self.config.client_id)
+			depot_id = await asyncio.to_thread(self.backend.get_depot_id, self.config.client_id)
 			installed_oca_version = get_installed_oca_version()
-			depot_id, avail_oca_version = self.backend.get_available_oca_version(configserver_id, depot_id)
+			depot_id, avail_oca_version = await asyncio.to_thread(self.backend.get_available_oca_version, configserver_id, depot_id)
 			logger.debug(
 				"opsi-client-agent versions: installed=%s, available=%s",
 				installed_oca_version,
 				avail_oca_version,
 			)
+			# The installed version has the form <product version>-<package version>, the available one is the product version only.
+			installed_product_version = installed_oca_version.split("-", 1)[0] if installed_oca_version else None
 			if (self.config.install_condition == "notinstalled" and installed_oca_version) or (
-				self.config.install_condition == "outdated" and installed_oca_version == avail_oca_version
+				self.config.install_condition == "outdated" and installed_product_version == avail_oca_version.split("-", 1)[0]
 			):
 				await self.show_message(f"Skipping installation as condition {self.config.install_condition} is not met.")
 				return False
@@ -252,7 +259,7 @@ class InstallationHelper:
 			self.base_dir = await self.copy_installation_files(depot_id)
 			await self.run_setup_script()
 			await self.show_message("Evaluating script result")
-			self.backend.evaluate_success(self.config.client_id)
+			await asyncio.to_thread(self.backend.evaluate_success, self.config.client_id)
 			return True
 		except Exception as err:
 			logger.error(err, exc_info=True)
@@ -265,9 +272,11 @@ class InstallationHelper:
 		if self.dialog:
 			await self.dialog.set_button_enabled("install", False)
 
+		self.config.check_depot_options()
 		await self.show_message("Obtaining Client object")
 		assert self.config.client_id
-		client = self.backend.get_or_create_client(
+		client = await asyncio.to_thread(
+			self.backend.get_or_create_client,
 			self.config.client_id,
 			force_create=self.config.force_recreate_client,
 			set_mac_address=self.config.set_mac_address,
@@ -281,15 +290,19 @@ class InstallationHelper:
 		await self.show_message("Client exists", "success")
 
 		if self.config.setup_after_install:
-			self.backend.set_product_property(
-				client_id=self.config.client_id, property_id="setup_after_install", value=self.config.setup_after_install
+			await asyncio.to_thread(
+				self.backend.set_product_property,
+				client_id=self.config.client_id,
+				property_id="setup_after_install",
+				value=self.config.setup_after_install,
 			)
 
 		if self.config.set_product_actions:
-			self.backend.set_product_action_requests(self.config.client_id, self.config.set_product_actions)
+			await asyncio.to_thread(self.backend.set_product_action_requests, self.config.client_id, self.config.set_product_actions)
 
+		client_is_user = (self.config.service_username or "").lower() == self.config.client_id.lower()
 		if self.config.depot or self.config.depot_by_network:
-			if self.config.client_id == self.config.service_username:
+			if client_is_user:
 				raise PermissionError(
 					"Authorization error: Need opsi admin privileges to assign to depot",
 					"error",
@@ -297,19 +310,19 @@ class InstallationHelper:
 			if self.config.depot:
 				depot = self.config.depot
 			else:
-				depot = self.backend.get_depot_id_by_network()
+				depot = await asyncio.to_thread(self.backend.get_depot_id_by_network)
 				if not depot:
 					raise InstallationUnsuccessful(f"Failed to get depot ID for client {self.config.client_id}")
 				logger.info("Using depot %s for client %s", depot, self.config.client_id)
-			self.backend.assign_client_to_depot(self.config.client_id, depot)
+			await asyncio.to_thread(self.backend.assign_client_to_depot, self.config.client_id, depot)
 
 		if self.config.group:
-			if self.config.client_id == self.config.service_username:
+			if client_is_user:
 				raise PermissionError(
 					"Authorization error: Need opsi admin privileges to add to hostgroup",
 					"error",
 				)
-			self.backend.put_client_into_group(self.config.client_id, self.config.group)
+			await asyncio.to_thread(self.backend.put_client_into_group, self.config.client_id, self.config.group)
 
 		if self.dialog:
 			await self.dialog.update_values()
@@ -333,26 +346,34 @@ class InstallationHelper:
 
 	async def on_cancel_button(self) -> None:
 		await self.show_message("Canceled")
+		self.cleanup()
+		self.release_resources()
 		sys.exit(1)
 
 	async def on_install_button(self) -> None:
 		if not self.dialog:
 			raise ValueError("How did we end up here?")
 		await self.dialog.set_button_enabled("install", False)
+		self.install_error = None
 		try:
 			# install returns True if installation successfull, False if skipped and throws Exception on error
-			if await self.install():
+			installed = await self.install()
+			self.install_done = True
+			if installed:
 				await self.show_message("Installation completed (closing in 5 Seconds)", "success")
 			if self.dialog:
 				await asyncio.sleep(INSTALLATION_SUCCESS_CLOSE_DELAY)
 				self.dialog.close()
-		except BackendAuthenticationError:
+		except BackendAuthenticationError as err:
+			self.install_error = err
 			await self.show_message("Authentication error, wrong username or password", "error")
 			await self.show_logpath(self.config.log_file)
 		except InstallationUnsuccessful as err:
+			self.install_error = err
 			await self.show_message(f"Installation Unsuccessful: {err}", "error")
 			await self.show_logpath(self.opsi_script_logfile)
 		except Exception as err:  # noqa: BLE001
+			self.install_error = err
 			await self.show_message(str(err), "error")
 			await self.show_logpath(self.config.log_file)
 		await self.dialog.set_button_enabled("install", True)
@@ -417,6 +438,11 @@ class InstallationHelper:
 
 					self.dialog = ConsoleDialog(self)  # has to call prepare_installation after gui setup!
 				self.dialog.run_gui()
+				# The dialog was left. Check whether the installation actually happened (window closed, failed attempt).
+				if self.install_error:
+					error = self.install_error
+				elif not self.install_done:
+					error = InstallationUnsuccessful("Installation was not performed")
 			else:
 				asyncio.run(self.prepare_installation())
 				asyncio.run(self.install())
@@ -452,10 +478,23 @@ class InstallationHelper:
 			print(f"ERROR: {error}", file=sys.stderr)
 			sys.exit(1)
 
+	def release_resources(self) -> None:
+		if self.backend:
+			self.backend.stop()
+		if self.config.zeroconf:
+			self.config.zeroconf.close()
+
 
 class ArgumentParser(argparse.ArgumentParser):
 	def _print_message(self, message: str, file: IO[str] | None = None) -> None:  # ty: ignore[invalid-method-override]
-		show_message(message, message_type="stderr")
+		if not message:
+			return
+		message_type = "stdout" if file is sys.stdout else "stderr"
+		if platform.system().lower() == "windows" and {"--non-interactive", "--no-gui"} & set(sys.argv):
+			# Do not block unattended runs with a message window
+			(sys.stdout if message_type == "stdout" else sys.stderr).write(message)
+			return
+		show_message(message, message_type=message_type)
 
 
 def parse_args(args: list[str] | None = None) -> argparse.Namespace:

@@ -47,7 +47,7 @@ async def test_install_button() -> None:
 				await pilot.click("#install")
 				await asyncio.wait_for(closed.wait(), timeout=1)
 				logger.devel("Checking for closed app")
-				assert app._closed  # install calls close at the end
+				assert app._exit  # install calls close at the end, which exits the app
 
 
 @pytest.mark.asyncio

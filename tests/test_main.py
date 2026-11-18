@@ -233,6 +233,8 @@ def test_run(tmp_path: Path) -> None:
 			"echo done",
 		]
 	) as installation_helper:
+		opsi_script = tmp_path / "opsi-script"  # normally set during copy_installation_files
+		installation_helper.config.opsi_script = opsi_script
 		with (
 			patch("ocainstallationhelper.__main__.InstallationHelper.ensure_root"),
 			patch("ocainstallationhelper.__main__.InstallationHelper.copy_installation_files", return_value=tmp_path),
@@ -258,7 +260,7 @@ def test_run(tmp_path: Path) -> None:
 		if platform.system().lower() == "windows":
 			return
 		assert run_command_mock.call_args[0][0] == [
-			"None",  # opsi-script bin path is set during copy_installation_files
+			str(opsi_script),
 			str(tmp_path / "setup.opsiscript"),
 			"/var/log/opsi-script/opsi-client-agent.log",
 			"-servicebatch",

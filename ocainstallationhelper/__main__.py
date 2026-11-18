@@ -153,6 +153,8 @@ class InstallationHelper:
 			raise ValueError("No backend connection.")
 		if not self.base_dir:
 			raise ValueError("No base directory set.")
+		if not self.config.opsi_script:
+			raise ValueError("Path to opsi-script not set.")
 		assert self.config.service_address and self.config.client_id and self.config.client_key and self.config.finalize  # for mypy
 		await self.show_message("Running setup script")
 
@@ -191,7 +193,6 @@ class InstallationHelper:
 
 		await asyncio.to_thread(self.backend.set_poc_to_installing, self.config.oca_package, self.config.client_id)
 		if platform.system().lower() == "windows":
-			assert self.config.opsi_script  # for type checking
 			script = build_start_process_script(self.config.opsi_script, arg_list)
 			await asyncio.get_running_loop().run_in_executor(
 				None,

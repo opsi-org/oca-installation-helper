@@ -10,7 +10,6 @@ opsi-client-agent inst_helper gui component
 from __future__ import annotations
 
 import asyncio
-import subprocess
 from pathlib import Path
 from platform import system
 from tkinter import Message, StringVar, Text, Tk
@@ -18,6 +17,7 @@ from tkinter.ttk import Button, Entry, Frame, Label
 from typing import TYPE_CHECKING, Literal
 
 from opsi.logging import get_logger
+from opsi.process import run_command
 from PIL import Image, ImageTk
 
 from ocainstallationhelper import Dialog as BaseDialog
@@ -169,12 +169,18 @@ class GUIDialog(BaseDialog, Tk):
 		await self.set_button_enabled("open_logs", bool(logpath))
 
 	def open_logs(self) -> None:
+		if not self.relevant_log_file:
+			return
 		if system().lower() == "darwin":
-			subprocess.Popen(("open", self.relevant_log_file))
+			opener = "open"
 		elif system().lower() == "windows":
-			subprocess.Popen(("notepad.exe", self.relevant_log_file))
+			opener = "notepad.exe"
 		else:
-			subprocess.Popen(("xdg-open", self.relevant_log_file))
+			opener = "xdg-open"
+		try:
+			run_command([opener, self.relevant_log_file], wait=False, detach=True, discard_output="both")
+		except Exception as err:  # noqa: BLE001
+			logger.error("Failed to open log file %r with %r: %s", self.relevant_log_file, opener, err)
 
 
 def show_message(message: str, severity: Literal["normal", "error", "success"] = "normal") -> None:

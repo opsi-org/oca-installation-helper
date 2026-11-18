@@ -17,11 +17,10 @@ from pathlib import Path
 from unittest.mock import MagicMock, call, patch
 
 import pytest
-from opsi.opsi.service.model.object import OpsiClient, ProductOnClient
-
-from ocainstallationhelper.__main__ import InstallationHelper, main
+from ocainstallationhelper.__main__ import END_COMMAND_TIMEOUT, InstallationHelper, main
 from ocainstallationhelper.backend import Backend
 from ocainstallationhelper.config import SETUP_SCRIPT_NAME
+from opsi.opsi.service.model.object import OpsiClient, ProductOnClient
 
 from .utils import fake_get_service_client, get_installation_helper
 
@@ -229,6 +228,8 @@ def test_run(tmp_path: Path) -> None:
 			host_key,
 			"--service-username",
 			"client.domain.local",
+			"--end-command",
+			"echo done",
 		]
 	) as installation_helper:
 		with (
@@ -247,9 +248,12 @@ def test_run(tmp_path: Path) -> None:
 			patch("ocainstallationhelper.backend.Backend.set_poc_to_installing"),
 			patch("ocainstallationhelper.backend.Backend.get_pocs", fake_get_pocs),
 			patch("ocainstallationhelper.__main__.run_command") as run_command_mock,
+			patch("ocainstallationhelper.__main__.run_script") as run_script_mock,
 			patch("ocainstallationhelper.backend.Backend.get_available_oca_version", return_value=("server.domain.local", "4.3.0.0")),
 		):
 			installation_helper.run()
+		assert call("echo done", timeout=END_COMMAND_TIMEOUT) in run_script_mock.call_args_list
+		assert END_COMMAND_TIMEOUT == 300
 		if platform.system().lower() == "windows":
 			return
 		assert run_command_mock.call_args[0][0] == [

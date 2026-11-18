@@ -121,3 +121,26 @@ def show_message(message: str, message_type: str = "stdout") -> None:
 
 def make_executable(path: Path) -> None:
 	path.chmod(path.stat().st_mode | 0o111)
+
+
+# PowerShell treats these characters as single quotes
+POWERSHELL_SINGLE_QUOTES = "'\u2018\u2019\u201a\u201b"
+
+
+def quote_powershell_string(value: str) -> str:
+	"""
+	Return value as a single-quoted PowerShell string literal.
+	In a single-quoted string nothing is expanded (no variables, no backticks),
+	only the single quote characters have to be doubled.
+	"""
+	escaped = "".join(char * 2 if char in POWERSHELL_SINGLE_QUOTES else char for char in value)
+	return f"'{escaped}'"
+
+
+def build_start_process_script(program: Path | str, arguments: list[str]) -> str:
+	"""
+	Build the PowerShell script to start a program elevated and wait for it.
+	Every argument is enclosed by double quotes to be robust against spaces in params.
+	"""
+	argument_list = ",".join(quote_powershell_string(f'"{arg}"') for arg in arguments)
+	return f"Start-Process -Verb runas -FilePath {quote_powershell_string(str(program))} -ArgumentList {argument_list} -Wait"

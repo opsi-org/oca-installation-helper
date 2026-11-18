@@ -27,9 +27,17 @@ from opsi.process import run_command, run_script
 from ocainstallationhelper import CONFIG_CACHE_DIRS, Dialog, __version__, logger
 from ocainstallationhelper.backend import Backend, InstallationUnsuccessful
 from ocainstallationhelper.config import SETUP_SCRIPT_NAME, Config, determine_use_gui
-from ocainstallationhelper.utils import decode_password, encode_password, get_installed_oca_version, make_executable, show_message
+from ocainstallationhelper.utils import (
+	build_start_process_script,
+	decode_password,
+	encode_password,
+	get_installed_oca_version,
+	make_executable,
+	show_message,
+)
 
 OCA_INSTALL_TIMEOUT = 60 * 20  # 20 minutes
+END_COMMAND_TIMEOUT = 300  # 5 minutes
 INSTALLATION_SUCCESS_CLOSE_DELAY = 5
 
 
@@ -181,11 +189,12 @@ class InstallationHelper:
 
 		self.backend.set_poc_to_installing(self.config.oca_package, self.config.client_id)
 		if platform.system().lower() == "windows":
-			arg_string = ",".join([f"'\"{arg}\"'" for arg in arg_list])  # Enclosing by ' and " to be robust against spaces in params
+			assert self.config.opsi_script  # for type checking
+			script = build_start_process_script(self.config.opsi_script, arg_list)
 			await asyncio.get_event_loop().run_in_executor(
 				None,
 				lambda: run_script(
-					f'Start-Process -Verb runas -FilePath "{self.config.opsi_script}" -ArgumentList {arg_string} -Wait',
+					script,
 					interpreter="powershell",
 					timeout=OCA_INSTALL_TIMEOUT,
 				),
@@ -342,7 +351,7 @@ class InstallationHelper:
 			await self.show_logpath(self.config.log_file)
 		except InstallationUnsuccessful as err:
 			await self.show_message(f"Installation Unsuccessful: {err}", "error")
-			await self.show_logpath(self.opsi_script_logfile or "Undefined logfile.")
+			await self.show_logpath(self.opsi_script_logfile)
 		except Exception as err:  # noqa: BLE001
 			await self.show_message(str(err), "error")
 			await self.show_logpath(self.config.log_file)
@@ -426,7 +435,7 @@ class InstallationHelper:
 
 		if self.config.end_command:
 			try:
-				run_script(self.config.end_command)
+				run_script(self.config.end_command, timeout=END_COMMAND_TIMEOUT)
 			except Exception as err:  # noqa: BLE001
 				logger.error(err)
 				error = err

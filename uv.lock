@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.13, <3.15"
 resolution-markers = [
     "python_full_version >= '3.14'",
@@ -764,7 +764,7 @@ wheels = [
 
 [[package]]
 name = "oca-installation-helper"
-version = "4.3.8.8"
+version = "4.3.8.9"
 source = { editable = "." }
 dependencies = [
     { name = "cryptography" },
@@ -1148,7 +1148,7 @@ wheels = [
 
 [[package]]
 name = "python-opsi"
-version = "4.3.34.3"
+version = "4.3.34.4"
 source = { registry = "https://pypi.uib.gmbh/simple" }
 dependencies = [
     { name = "aiofiles" },
@@ -1184,9 +1184,9 @@ dependencies = [
     { name = "wmi", marker = "sys_platform == 'win32'" },
     { name = "zstandard" },
 ]
-sdist = { url = "https://pypi.uib.gmbh/packages/python_opsi-4.3.34.3.tar.gz", hash = "sha256:181375f6a390132bb4e5a660aaf0480b76e86182491f7e4edd94c22ad05fe4a1" }
+sdist = { url = "https://pypi.uib.gmbh/packages/python_opsi-4.3.34.4.tar.gz", hash = "sha256:41c8310194161ae3be489b2afec4292674820a1a7ec8729a193fda25e793d98f" }
 wheels = [
-    { url = "https://pypi.uib.gmbh/packages/python_opsi-4.3.34.3-py3-none-any.whl", hash = "sha256:953c3307f28dbe254b28411974fa642690fbcc3fd57ef9b30bfca511e74ef4b8" },
+    { url = "https://pypi.uib.gmbh/packages/python_opsi-4.3.34.4-py3-none-any.whl", hash = "sha256:471c2b8fa81c7aa879840b021fcfc3f7fcd9de874cfbfc7f3373ca9540cae1ce" },
 ]
 
 [[package]]

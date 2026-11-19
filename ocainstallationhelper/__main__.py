@@ -28,7 +28,6 @@ from ocainstallationhelper import CONFIG_CACHE_DIRS, Dialog, __version__, logger
 from ocainstallationhelper.backend import Backend, InstallationUnsuccessful
 from ocainstallationhelper.config import SETUP_SCRIPT_NAME, Config, determine_use_gui
 from ocainstallationhelper.utils import (
-	build_start_process_script,
 	decode_password,
 	encode_password,
 	get_installed_oca_version,
@@ -192,24 +191,15 @@ class InstallationHelper:
 			arg_list += [f"{param_char}parameter", "bootimage"]
 
 		await asyncio.to_thread(self.backend.set_poc_to_installing, self.config.oca_package, self.config.client_id)
-		if platform.system().lower() == "windows":
-			script = build_start_process_script(self.config.opsi_script, arg_list)
-			await asyncio.get_running_loop().run_in_executor(
-				None,
-				lambda: run_script(
-					script,
-					interpreter="powershell",
-					timeout=OCA_INSTALL_TIMEOUT,
-				),
-			)
-		else:
-			await asyncio.get_running_loop().run_in_executor(
-				None,
-				lambda: run_command(
-					[str(self.config.opsi_script)] + arg_list,
-					timeout=OCA_INSTALL_TIMEOUT,
-				),
-			)
+		is_windows = platform.system().lower() == "windows"
+		await asyncio.get_running_loop().run_in_executor(
+			None,
+			lambda: run_command(
+				[str(self.config.opsi_script)] + arg_list,
+				timeout=OCA_INSTALL_TIMEOUT,
+				elevate=is_windows,
+			),
+		)
 
 	async def install(self) -> bool:
 		await self.show_message("Connecting to service...")

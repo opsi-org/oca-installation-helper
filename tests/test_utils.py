@@ -16,14 +16,12 @@ import pytest
 from pytest import CaptureFixture
 
 from ocainstallationhelper.utils import (
-	build_start_process_script,
 	decode_password,
 	encode_password,
 	get_installed_oca_version,
 	get_ip_interfaces,
 	get_mac_address,
 	get_resource_path,
-	quote_powershell_string,
 	show_message,
 )
 
@@ -68,39 +66,6 @@ def test_get_ip_interfaces() -> None:
 	for interface in interfaces:
 		assert interface.ip
 		assert interface.network
-
-
-@pytest.mark.parametrize(
-	"value, expected",
-	[
-		("simple", "'simple'"),
-		("with space", "'with space'"),
-		("it's", "'it''s'"),
-		("\u2018curly\u2019", "'\u2018\u2018curly\u2019\u2019'"),
-		("$env:USERNAME `n $(calc)", "'$env:USERNAME `n $(calc)'"),
-		('with "double"', "'with \"double\"'"),
-		("", "''"),
-	],
-)
-def test_quote_powershell_string(value: str, expected: str) -> None:
-	assert quote_powershell_string(value) == expected
-
-
-def test_build_start_process_script() -> None:
-	script = build_start_process_script(
-		r"C:\Users\O'Brien\opsi-script.exe",
-		[r"C:\Program Files\setup.opsiscript", "/clientid", "client.domain.local", "/password", "pa'ss$word"],
-	)
-	quoted_arguments = [
-		"'\"C:\\Program Files\\setup.opsiscript\"'",
-		"'\"/clientid\"'",
-		"'\"client.domain.local\"'",
-		"'\"/password\"'",
-		"'\"pa''ss$word\"'",
-	]
-	assert script == (
-		f"Start-Process -Verb runas -FilePath 'C:\\Users\\O''Brien\\opsi-script.exe' -ArgumentList {','.join(quoted_arguments)} -Wait"
-	)
 
 
 def test_encode_password_rejects_unsupported_characters() -> None:

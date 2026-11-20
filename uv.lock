@@ -1148,7 +1148,7 @@ wheels = [
 
 [[package]]
 name = "python-opsi"
-version = "4.3.34.5"
+version = "4.3.34.6"
 source = { registry = "https://pypi.uib.gmbh/simple" }
 dependencies = [
     { name = "aiofiles" },
@@ -1184,9 +1184,9 @@ dependencies = [
     { name = "wmi", marker = "sys_platform == 'win32'" },
     { name = "zstandard" },
 ]
-sdist = { url = "https://pypi.uib.gmbh/packages/python_opsi-4.3.34.5.tar.gz", hash = "sha256:cb94db56a19697bece67178feb33d132c37c56fb3359c1dc9e206352378afb5e" }
+sdist = { url = "https://pypi.uib.gmbh/packages/python_opsi-4.3.34.6.tar.gz", hash = "sha256:13a9eecdcab4f6712f2dce03cbe5bcede3cd50006a57971a5ecf40859f44ac33" }
 wheels = [
-    { url = "https://pypi.uib.gmbh/packages/python_opsi-4.3.34.5-py3-none-any.whl", hash = "sha256:a01b0f74f8aaef6475bf846004761eb99c568dbb1a6321363259ff41bb2625ff" },
+    { url = "https://pypi.uib.gmbh/packages/python_opsi-4.3.34.6-py3-none-any.whl", hash = "sha256:630d77dd891b0422bfb65706ab4ae9f3a01d01246936f57df44f05f3a993e3fb" },
 ]
 
 [[package]]

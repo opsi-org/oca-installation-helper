@@ -25,7 +25,7 @@ pyinstaller:
   icon:
     windows: opsi.ico
     linux: opsi.ico
-    darwin: opsi.icns
+    macos: opsi.icns
   extra_args:
     windows:
       - --uac-admin

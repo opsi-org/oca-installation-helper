@@ -116,6 +116,38 @@ def test_fill_config_from_files(tmp_path: Path) -> None:
 			assert installation_helper.config.service_password == "dummypassword"
 
 
+def test_opsiclientd_conf_prefers_native_program_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+	native_programs = tmp_path / "Program Files"
+	x86_programs = tmp_path / "Program Files (x86)"
+	conf_relative_path = Path("opsi.org/opsi-client-agent/opsiclientd/opsiclientd.conf")
+	native_conf = native_programs / conf_relative_path
+	x86_conf = x86_programs / conf_relative_path
+	native_conf.parent.mkdir(parents=True)
+	native_conf.touch()
+	x86_conf.parent.mkdir(parents=True)
+	x86_conf.touch()
+	monkeypatch.setattr("ocainstallationhelper.config.platform.system", lambda: "Windows")
+	monkeypatch.setenv("PROGRAMW6432", str(native_programs))
+	monkeypatch.setenv("PROGRAMFILES(X86)", str(x86_programs))
+
+	with get_installation_helper() as installation_helper:
+		assert installation_helper.config.opsiclientd_conf == native_conf
+
+
+def test_opsiclientd_conf_falls_back_to_x86_program_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+	native_programs = tmp_path / "Program Files"
+	x86_programs = tmp_path / "Program Files (x86)"
+	x86_conf = x86_programs / "opsi.org" / "opsi-client-agent" / "opsiclientd" / "opsiclientd.conf"
+	x86_conf.parent.mkdir(parents=True)
+	x86_conf.touch()
+	monkeypatch.setattr("ocainstallationhelper.config.platform.system", lambda: "Windows")
+	monkeypatch.setenv("PROGRAMW6432", str(native_programs))
+	monkeypatch.setenv("PROGRAMFILES(X86)", str(x86_programs))
+
+	with get_installation_helper() as installation_helper:
+		assert installation_helper.config.opsiclientd_conf == x86_conf
+
+
 # default < zeroconf < file < registry < params
 
 

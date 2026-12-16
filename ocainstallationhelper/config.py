@@ -230,9 +230,19 @@ class Config:
 	@property
 	def opsiclientd_conf(self) -> Path:
 		if platform.system().lower() == "windows":
-			programs = os.environ.get("PROGRAMFILES(X86)") or os.environ.get("PROGRAMFILES")
-			if programs:
-				return Path(programs) / "opsi.org" / "opsi-client-agent" / "opsiclientd" / "opsiclientd.conf"
+			programs_paths = [
+				Path(programs) / "opsi.org" / "opsi-client-agent" / "opsiclientd" / "opsiclientd.conf"
+				for programs in (
+					os.environ.get("PROGRAMW6432"),
+					os.environ.get("PROGRAMFILES(X86)") or os.environ.get("PROGRAMFILES"),
+				)
+				if programs
+			]
+			for path in programs_paths:
+				if path.exists():
+					return path
+			if programs_paths:
+				return programs_paths[0]
 		if platform.system().lower() in ("linux", "darwin"):
 			return Path("/etc/opsi-client-agent/opsiclientd.conf")
 		raise ValueError(f"Unrecognised platform {platform.system()}.")

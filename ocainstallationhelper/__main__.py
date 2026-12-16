@@ -100,7 +100,7 @@ class InstallationHelper:
 				self._copy_package_from_source(
 					self.config.opsi_script_package_source,
 					"opsi-script",
-					self.config.opsi_script_path,
+					self.config.opsi_script_path_candidates,
 				)
 			else:
 				await asyncio.to_thread(depot_backend.get_from_depot, "opsi-script", self.tmp_dir)
@@ -108,8 +108,17 @@ class InstallationHelper:
 			if depot_backend is not self.backend:
 				depot_backend.stop()
 
-		await self.show_message(f"Installation files successfully copied to '{self.tmp_dir}'", "success")
-		self.config.opsi_script = self.tmp_dir / "opsi-script" / self.config.opsi_script_path
+		opsi_script_package = self.tmp_dir / "opsi-script"
+		opsi_script_path = next(
+			(path for path in self.config.opsi_script_path_candidates if (opsi_script_package / path).is_file()),
+			None,
+		)
+		if opsi_script_path is None:
+			raise ValueError(
+				f"opsi-script package does not contain any supported executable: "
+				f"{', '.join(map(str, self.config.opsi_script_path_candidates))}"
+			)
+		self.config.opsi_script = opsi_script_package / opsi_script_path
 		assert isinstance(self.config.opsi_script, Path)
 		if (
 			self.config.oca_package != "opsi-mac-client-agent"
@@ -122,9 +131,15 @@ class InstallationHelper:
 			shutil.copytree(self.tmp_dir / "opsi-script" / "common" / "skin", self.config.opsi_script.parent / "skin", dirs_exist_ok=True)
 			shutil.copytree(self.tmp_dir / "opsi-script" / "common" / "lib", self.config.opsi_script.parent / "lib", dirs_exist_ok=True)
 		make_executable(self.config.opsi_script)
+		await self.show_message(f"Installation files successfully copied to '{self.tmp_dir}'", "success")
 		return self.tmp_dir / self.config.oca_package
 
-	def _copy_package_from_source(self, source: Path, package_name: str, required_file: Path) -> None:
+	def _copy_package_from_source(self, source: Path, package_name: str, required_file: Path | tuple[Path, ...]) -> None:
+		required_files = (required_file,) if isinstance(required_file, Path) else required_file
+
+		def contains_required_file(package_root: Path) -> bool:
+			return any((package_root / path).is_file() for path in required_files)
+
 		destination = self.tmp_dir / package_name
 		if source.is_dir():
 			package_root = source / package_name if (source / package_name).is_dir() else source
@@ -133,7 +148,7 @@ class InstallationHelper:
 			extraction_dir = self.tmp_dir / f"{package_name}-source"
 			extract_archive(source, extraction_dir)
 			package_root = extraction_dir / package_name if (extraction_dir / package_name).is_dir() else extraction_dir
-			if not (package_root / required_file).is_file():
+			if not contains_required_file(package_root):
 				client_data_archives = sorted(
 					(path for path in extraction_dir.rglob("CLIENT_DATA.*") if path.is_file()),
 					key=lambda path: len(path.name.split(".")),
@@ -144,8 +159,8 @@ class InstallationHelper:
 						extract_archive(client_data_archive, package_root)
 			shutil.move(package_root, destination)
 
-		if not (destination / required_file).is_file():
-			raise ValueError(f"Package source '{source}' does not contain {required_file}.")
+		if not contains_required_file(destination):
+			raise ValueError(f"Package source '{source}' does not contain any of {', '.join(map(str, required_files))}.")
 
 	async def run_setup_script(self) -> None:
 		if not self.backend:
@@ -476,6 +491,24 @@ class InstallationHelper:
 			self.config.zeroconf.close()
 
 
+CONFIG_SOURCES_HELP = r"""
+Missing installation parameters are filled from the following sources.
+Command line arguments take precedence, then the registry, then the config files.
+For each parameter the first value found wins.
+
+Registry (Windows only):
+  HKEY_LOCAL_MACHINE\SOFTWARE\opsi.org\opsi-client-agent, value INSTALL_PARAMS
+  (64 bit registry view first, then 32 bit view)
+
+Config files (see --read-conf-files), searched in this order:
+  install.conf     <helper directory>/files/custom/install.conf, then <helper directory>/install.conf
+  config.ini       <helper directory>/files/opsi/cfg/config.ini
+  opsiclientd.conf Windows: %ProgramW6432%\opsi.org\opsi-client-agent\opsiclientd\opsiclientd.conf,
+                   then %ProgramFiles(x86)%\opsi.org\opsi-client-agent\opsiclientd\opsiclientd.conf
+                   Linux/macOS: /etc/opsi-client-agent/opsiclientd.conf
+"""
+
+
 class ArgumentParser(argparse.ArgumentParser):
 	def _print_message(self, message: str, file: IO[str] | None = None) -> None:  # ty: ignore[incompatible-method-override]
 		if not message:
@@ -493,7 +526,7 @@ def parse_args(args: list[str] | None = None) -> argparse.Namespace:
 		args = sys.argv[1:]  # executable path is not processed
 	f_actions = ["noreboot", "reboot", "shutdown"]
 	condition_choices = ["always", "notinstalled", "outdated"]
-	parser = ArgumentParser()
+	parser = ArgumentParser(formatter_class=argparse.RawDescriptionHelpFormatter, epilog=CONFIG_SOURCES_HELP)
 	parser.add_argument("--version", action="version", version=__version__)
 	parser.add_argument(
 		"--log-file",

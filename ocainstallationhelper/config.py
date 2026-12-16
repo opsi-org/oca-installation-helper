@@ -9,6 +9,7 @@ opsi-client-agent installation_helper config class
 
 import argparse
 import ipaddress
+import itertools
 import os
 import platform
 import re
@@ -30,6 +31,11 @@ if platform.system().lower() == "windows":
 
 SETUP_SCRIPT_NAME = "setup.opsiscript"
 DEFAULT_CONFIG_SERVICE_PORT = 4447
+REGISTRY_INSTALL_PARAMS_VALUE = "INSTALL_PARAMS"
+REGISTRY_INSTALL_PARAMS_KEYS = (
+	"SOFTWARE\\opsi.org\\opsi-client-agent",
+	"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\opsi-client-agent",  # legacy location
+)
 
 logger = get_logger()
 
@@ -259,12 +265,25 @@ class Config:
 
 	@property
 	def opsi_script_path(self) -> Path:
-		if platform.system().lower() == "windows":
-			return Path("windows") / "x86" / "opsi-script.exe"
-		if platform.system().lower() == "linux":
-			return Path("linux") / "x64" / "opsi-script"
-		if platform.system().lower() == "darwin":
-			return Path("macos") / "x64" / "opsi-script.app" / "Contents" / "MacOS" / "opsi-script"
+		return self.opsi_script_path_candidates[0]
+
+	@property
+	def opsi_script_path_candidates(self) -> tuple[Path, ...]:
+		system = platform.system().lower()
+		if system == "windows":
+			machine = (os.environ.get("PROCESSOR_ARCHITEW6432") or platform.machine()).lower()
+			x86 = Path("windows") / "x86" / "opsi-script.exe"
+			if machine in ("amd64", "x86_64", "arm64", "aarch64"):
+				return (Path("windows") / "x64" / "opsi-script.exe", x86)
+			return (x86,)
+		if system == "linux":
+			return (Path("linux") / "x64" / "opsi-script",)
+		if system == "darwin":
+			x64 = Path("macos") / "x64" / "opsi-script.app" / "Contents" / "MacOS" / "opsi-script"
+			machine = platform.machine().lower()
+			if machine in ("arm64", "aarch64"):
+				return (Path("macos") / "arm64" / "opsi-script.app" / "Contents" / "MacOS" / "opsi-script", x64)
+			return (x64,)
 		raise NotImplementedError(f"Not implemented for {platform.system()}")
 
 	def fill_config_from_default(self) -> None:
@@ -278,31 +297,32 @@ class Config:
 		if platform.system().lower() != "windows":
 			return
 
-		def get_registry_value(key: Any, sub_key: str, value_name: str) -> Any:
-			logger.debug("Requesting key %s and value %s", sub_key, value_name)
-			hkey = None
-			try:
-				hkey = winreg.OpenKey(key, sub_key)  # ty: ignore[missing-attribute]
+		def get_registry_value(key: Any, sub_key: str, value_name: str, view: int) -> Any:
+			logger.debug("Requesting key %s and value %s (view flag %s)", sub_key, value_name, view)
+			with winreg.OpenKey(key, sub_key, 0, winreg.KEY_READ | view) as hkey:  # ty: ignore[missing-attribute]
 				(value, _type) = winreg.QueryValueEx(hkey, value_name)  # ty: ignore[missing-attribute]
-			finally:
-				if hkey:
-					winreg.CloseKey(hkey)  # ty: ignore[missing-attribute]
 			return value
 
-		# or HKEY_LOCAL_MACHINE\SOFTWARE\opsi.org\general ?
-		try:
-			install_params_string = get_registry_value(
-				winreg.HKEY_LOCAL_MACHINE,  # ty: ignore[missing-attribute]
-				"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\opsi-client-agent",
-				"INSTALL_PARAMS",
-			)
-		except Exception as error:
-			logger.info("Could not open registry key, skipping fill_config_from_registry.")
-			logger.debug("Caught Error %s", error, exc_info=True)
+		# Prefer the native (64 bit) registry view, fall back to the 32 bit (WOW6432Node) view.
+		views = (winreg.KEY_WOW64_64KEY, winreg.KEY_WOW64_32KEY)  # ty: ignore[missing-attribute]
+		install_params_string = None
+		for sub_key, view in itertools.product(REGISTRY_INSTALL_PARAMS_KEYS, views):
+			try:
+				install_params_string = get_registry_value(
+					winreg.HKEY_LOCAL_MACHINE,  # ty: ignore[missing-attribute]
+					sub_key,
+					REGISTRY_INSTALL_PARAMS_VALUE,
+					view,
+				)
+			except OSError as error:
+				logger.debug("Could not read %s (view flag %s): %s", sub_key, view, error)
+				continue
+			if install_params_string:
+				break
+		if not install_params_string:
+			logger.info("Could not find install params in registry, skipping fill_config_from_registry.")
 			return
 		logger.info("Obtained install_params_string %s", install_params_string)
-		if not install_params_string:
-			return
 		# Strip quotation marks from parts to allow different formats (like in shell)
 		args = parse_args_function([part.strip("\"'") for part in re.split(" |=", install_params_string)])
 		self.client_id = self.client_id or args.client_id

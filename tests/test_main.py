@@ -192,6 +192,57 @@ async def test_copy_installation_files_uses_local_directory_for_opsi_script(tmp_
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+	("system", "machine", "available_path", "expected_path"),
+	[
+		("Windows", "AMD64", Path("windows/x64/opsi-script.exe"), Path("windows/x64/opsi-script.exe")),
+		("Windows", "AMD64", Path("windows/x86/opsi-script.exe"), Path("windows/x86/opsi-script.exe")),
+		(
+			"Darwin",
+			"arm64",
+			Path("macos/arm64/opsi-script.app/Contents/MacOS/opsi-script"),
+			Path("macos/arm64/opsi-script.app/Contents/MacOS/opsi-script"),
+		),
+		(
+			"Darwin",
+			"arm64",
+			Path("macos/x64/opsi-script.app/Contents/MacOS/opsi-script"),
+			Path("macos/x64/opsi-script.app/Contents/MacOS/opsi-script"),
+		),
+	],
+)
+async def test_copy_installation_files_selects_available_opsi_script_architecture(
+	tmp_path: Path,
+	monkeypatch: pytest.MonkeyPatch,
+	system: str,
+	machine: str,
+	available_path: Path,
+	expected_path: Path,
+) -> None:
+	source = tmp_path / "source"
+	executable = source / available_path
+	executable.parent.mkdir(parents=True)
+	executable.touch()
+	(source / "common" / "skin").mkdir(parents=True)
+	(source / "common" / "lib").mkdir(parents=True)
+	with get_installation_helper(["--client-id", "client.domain.local"]) as installation_helper:
+		monkeypatch.setattr("ocainstallationhelper.config.platform.system", lambda: system)
+		monkeypatch.setattr("ocainstallationhelper.config.platform.machine", lambda: machine)
+		if system == "Windows":
+			monkeypatch.setenv("PROCESSOR_ARCHITEW6432", machine)
+		installation_helper.config.opsi_script_package_source = source
+		installation_helper.tmp_dir = tmp_path / "work"
+		backend = MagicMock(spec=Backend)
+		backend.get_configserver_id.return_value = "depot.domain.local"
+		backend.get_from_depot.side_effect = lambda product, destination: prepare_download(installation_helper, product, destination)
+		installation_helper.backend = backend
+
+		await installation_helper.copy_installation_files("depot.domain.local")
+
+		assert installation_helper.config.opsi_script == installation_helper.tmp_dir / "opsi-script" / expected_path
+
+
+@pytest.mark.asyncio
 async def test_copy_installation_files_extracts_local_opsi_script_archive(tmp_path: Path) -> None:
 	archive_contents = tmp_path / "archive-contents"
 	with get_installation_helper(["--client-id", "client.domain.local"]) as installation_helper:

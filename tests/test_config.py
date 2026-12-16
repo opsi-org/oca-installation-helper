@@ -17,7 +17,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from ocainstallationhelper.__main__ import parse_args
-from ocainstallationhelper.config import determine_use_gui
+from ocainstallationhelper.config import REGISTRY_INSTALL_PARAMS_KEYS, determine_use_gui
 
 from .utils import get_installation_helper
 
@@ -148,6 +148,15 @@ def test_opsiclientd_conf_falls_back_to_x86_program_files(tmp_path: Path, monkey
 		assert installation_helper.config.opsiclientd_conf == x86_conf
 
 
+def test_opsi_script_path_uses_native_windows_architecture(monkeypatch: pytest.MonkeyPatch) -> None:
+	monkeypatch.setattr("ocainstallationhelper.config.platform.system", lambda: "Windows")
+	monkeypatch.setattr("ocainstallationhelper.config.platform.machine", lambda: "x86")
+	monkeypatch.setenv("PROCESSOR_ARCHITEW6432", "AMD64")
+
+	with get_installation_helper() as installation_helper:
+		assert installation_helper.config.opsi_script_path == Path("windows/x64/opsi-script.exe")
+
+
 # default < zeroconf < file < registry < params
 
 
@@ -206,6 +215,90 @@ def test_registry_does_not_override_cmdline_flags(
 		installation_helper.config.fill_config_from_registry(parse_args)
 		assert installation_helper.config.interactive is expected_interactive
 		assert installation_helper.config.sso is expected_sso
+
+
+def _fake_winreg(values: dict[tuple[str, int], str]) -> MagicMock:
+	winreg = MagicMock()
+	winreg.KEY_READ = 1
+	winreg.KEY_WOW64_64KEY = 0x100
+	winreg.KEY_WOW64_32KEY = 0x200
+	opened: list[tuple[str, int]] = []
+
+	def open_key(_hive: object, sub_key: str, _reserved: int, access: int) -> MagicMock:
+		opened.append((sub_key, access & ~winreg.KEY_READ))
+		if (sub_key, access & ~winreg.KEY_READ) not in values:
+			raise FileNotFoundError(sub_key)
+		key = MagicMock()
+		key.__enter__.return_value = values[(sub_key, access & ~winreg.KEY_READ)]
+		return key
+
+	winreg.OpenKey.side_effect = open_key
+	winreg.QueryValueEx.side_effect = lambda value, _name: (value, 1)
+	winreg.opened = opened
+	return winreg
+
+
+@pytest.mark.parametrize(
+	("values", "expected_client_id", "expected_opened"),
+	[
+		# new key, 64 bit view wins over everything else
+		(
+			{
+				(REGISTRY_INSTALL_PARAMS_KEYS[0], 0x100): "--client-id=new64.domain.local",
+				(REGISTRY_INSTALL_PARAMS_KEYS[0], 0x200): "--client-id=new32.domain.local",
+				(REGISTRY_INSTALL_PARAMS_KEYS[1], 0x100): "--client-id=legacy64.domain.local",
+			},
+			"new64.domain.local",
+			[(REGISTRY_INSTALL_PARAMS_KEYS[0], 0x100)],
+		),
+		# new key in 32 bit view wins over legacy key
+		(
+			{
+				(REGISTRY_INSTALL_PARAMS_KEYS[0], 0x200): "--client-id=new32.domain.local",
+				(REGISTRY_INSTALL_PARAMS_KEYS[1], 0x100): "--client-id=legacy64.domain.local",
+			},
+			"new32.domain.local",
+			[(REGISTRY_INSTALL_PARAMS_KEYS[0], 0x100), (REGISTRY_INSTALL_PARAMS_KEYS[0], 0x200)],
+		),
+		# legacy key is used if the new key is missing, 64 bit view first
+		(
+			{
+				(REGISTRY_INSTALL_PARAMS_KEYS[1], 0x200): "--client-id=legacy32.domain.local",
+			},
+			"legacy32.domain.local",
+			[
+				(REGISTRY_INSTALL_PARAMS_KEYS[0], 0x100),
+				(REGISTRY_INSTALL_PARAMS_KEYS[0], 0x200),
+				(REGISTRY_INSTALL_PARAMS_KEYS[1], 0x100),
+				(REGISTRY_INSTALL_PARAMS_KEYS[1], 0x200),
+			],
+		),
+		# empty value does not stop the search
+		(
+			{
+				(REGISTRY_INSTALL_PARAMS_KEYS[0], 0x100): "",
+				(REGISTRY_INSTALL_PARAMS_KEYS[0], 0x200): "--client-id=new32.domain.local",
+			},
+			"new32.domain.local",
+			[(REGISTRY_INSTALL_PARAMS_KEYS[0], 0x100), (REGISTRY_INSTALL_PARAMS_KEYS[0], 0x200)],
+		),
+		# nothing found
+		({}, None, [(key, view) for key in REGISTRY_INSTALL_PARAMS_KEYS for view in (0x100, 0x200)]),
+	],
+)
+def test_registry_lookup_order(
+	values: dict[tuple[str, int], str], expected_client_id: str | None, expected_opened: list[tuple[str, int]]
+) -> None:
+	winreg = _fake_winreg(values)
+	with (
+		get_installation_helper() as installation_helper,
+		patch("ocainstallationhelper.config.platform.system", return_value="Windows"),
+		patch("ocainstallationhelper.config.winreg", winreg, create=True),
+	):
+		installation_helper.config.client_id = None
+		installation_helper.config.fill_config_from_registry(parse_args)
+		assert installation_helper.config.client_id == expected_client_id
+		assert winreg.opened == expected_opened
 
 
 def _zeroconf_info(addresses: list[str], port: int = 4447) -> MagicMock:
